@@ -17,7 +17,8 @@ router.post("/automations/:key/run", requireAuth, async (req, res) => {
     res.status(403).json({ error: "Only CEO/Admin can run automations" }); return;
   }
   try {
-    const run = await runAutomation(String(req.params.key));
+    const params: Record<string, unknown> = req.body && typeof req.body === "object" ? req.body : {};
+    const run = await runAutomation(String(req.params.key), params);
     res.json(run);
   } catch (err) {
     const code = err instanceof Error ? err.message : "";

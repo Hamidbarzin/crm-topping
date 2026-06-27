@@ -39,7 +39,7 @@ export type AutomationDef = {
   trigger: "schedule" | "event";
   schedule: string; // human-readable cadence
   cron?: string; // cron expression for scheduled automations
-  run?: () => Promise<AutomationRunResult>;
+  run?: (params?: Record<string, unknown>) => Promise<AutomationRunResult>;
 };
 
 // ── Shared helpers ──────────────────────────────────────────────────
@@ -296,7 +296,7 @@ Be direct and professional. Do not invent data that is not provided.`;
 
 const SALES_ROLES: ("Sales_Rep" | "Closer")[] = ["Sales_Rep", "Closer"];
 
-async function runAssignMeetingLeadsToSales(): Promise<AutomationRunResult> {
+async function runAssignMeetingLeadsToSales(params?: Record<string, unknown>): Promise<AutomationRunResult> {
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * DAY_MS);
 
@@ -338,17 +338,28 @@ async function runAssignMeetingLeadsToSales(): Promise<AutomationRunResult> {
     return { message: "All meeting leads are already assigned to a sales team member", itemsAffected: 0 };
   }
 
-  // Get active Sales_Rep and Closer users
-  const salesTeam = await db
-    .select({ id: usersTable.id, name: usersTable.name })
-    .from(usersTable)
-    .where(and(eq(usersTable.isActive, true), inArray(usersTable.role, SALES_ROLES)));
+  // If a specific targetUserId is provided, assign all to that user
+  const targetUserId = params?.targetUserId ? Number(params.targetUserId) : null;
 
-  if (!salesTeam.length) {
-    return { message: "No active Sales Rep or Closer found to assign leads to", itemsAffected: 0 };
+  let salesTeam: { id: number; name: string }[];
+  if (targetUserId) {
+    const [targetUser] = await db
+      .select({ id: usersTable.id, name: usersTable.name })
+      .from(usersTable)
+      .where(and(eq(usersTable.isActive, true), eq(usersTable.id, targetUserId)));
+    if (!targetUser) throw new Error(`User ID ${targetUserId} not found or inactive`);
+    salesTeam = [targetUser];
+  } else {
+    // Round-robin across all active Sales_Rep / Closer
+    salesTeam = await db
+      .select({ id: usersTable.id, name: usersTable.name })
+      .from(usersTable)
+      .where(and(eq(usersTable.isActive, true), inArray(usersTable.role, SALES_ROLES)));
+    if (!salesTeam.length) {
+      return { message: "No active Sales Rep or Closer found to assign leads to", itemsAffected: 0 };
+    }
   }
 
-  // Round-robin assignment
   let assigned = 0;
   for (let i = 0; i < needsAssignment.length; i++) {
     const lead = needsAssignment[i];
@@ -366,8 +377,9 @@ async function runAssignMeetingLeadsToSales(): Promise<AutomationRunResult> {
     assigned++;
   }
 
+  const mode = targetUserId ? `to ${salesTeam[0]?.name}` : `round-robin across ${salesTeam.length} rep(s)`;
   return {
-    message: `Assigned ${assigned} lead(s) with upcoming meetings to sales team (round-robin across ${salesTeam.length} rep(s))`,
+    message: `Assigned ${assigned} lead(s) with upcoming meetings ${mode}`,
     itemsAffected: assigned,
   };
 }
@@ -432,13 +444,13 @@ export const AUTOMATIONS: AutomationDef[] = [
 // ── Runner & listing ────────────────────────────────────────────────
 
 /** Run an automation by key, recording the outcome to automation_runs. */
-export async function runAutomation(key: string): Promise<AutomationRun> {
+export async function runAutomation(key: string, params?: Record<string, unknown>): Promise<AutomationRun> {
   const def = AUTOMATIONS.find((a) => a.key === key);
   if (!def) throw new Error("UNKNOWN_AUTOMATION");
   if (!def.run) throw new Error("EVENT_TRIGGERED");
 
   try {
-    const { message, itemsAffected } = await def.run();
+    const { message, itemsAffected } = await def.run(params);
     const [row] = await db
       .insert(automationRunsTable)
       .values({ key, status: "success", message, itemsAffected })

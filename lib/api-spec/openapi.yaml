@@ -1503,6 +1503,16 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targetUserId:
+                  type: integer
+                  description: For assign_meeting_leads — assign all leads to this specific user instead of round-robin
       responses:
         "200":
           description: The recorded automation run
