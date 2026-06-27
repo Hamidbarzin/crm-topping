@@ -1,3 +1,4 @@
+import twilioRouter from "./twilio";
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import authRouter from "./auth";
@@ -42,5 +43,5 @@ router.use(activityRouter);
 router.use(goalsRouter);
 router.use(notificationsRouter);
 router.use(automationsRouter);
-
+router.use(twilioRouter);
 export default router;
