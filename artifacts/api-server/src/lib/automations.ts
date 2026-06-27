@@ -7,6 +7,7 @@ import {
   activityLogsTable,
   kpiReportsTable,
   automationRunsTable,
+  meetingsTable,
 } from "@workspace/db";
 import type { AutomationRun } from "@workspace/db";
 import { eq, and, lt, gte, isNull, isNotNull, notInArray, inArray, desc, sql } from "drizzle-orm";
@@ -291,6 +292,86 @@ Be direct and professional. Do not invent data that is not provided.`;
   return { message: `Sales growth report emailed to ${emailed} manager(s)`, itemsAffected: emailed };
 }
 
+// ── 5. Assign meeting leads to sales team ───────────────────────────
+
+const SALES_ROLES: ("Sales_Rep" | "Closer")[] = ["Sales_Rep", "Closer"];
+
+async function runAssignMeetingLeadsToSales(): Promise<AutomationRunResult> {
+  const now = new Date();
+  const weekAhead = new Date(now.getTime() + 7 * DAY_MS);
+
+  // Find all leads that have an upcoming scheduled meeting
+  const upcomingMeetings = await db
+    .select({
+      leadId: meetingsTable.leadId,
+      meetingId: meetingsTable.id,
+      meetingTitle: meetingsTable.title,
+      startTime: meetingsTable.startTime,
+    })
+    .from(meetingsTable)
+    .where(
+      and(
+        eq(meetingsTable.status, "scheduled"),
+        isNotNull(meetingsTable.leadId),
+        gte(meetingsTable.startTime, now),
+        lt(meetingsTable.startTime, weekAhead),
+      ),
+    );
+
+  if (!upcomingMeetings.length) {
+    return { message: "No upcoming meetings with leads in the next 7 days", itemsAffected: 0 };
+  }
+
+  // Get leads that have no owner OR owner is not a sales role
+  const leadIds = [...new Set(upcomingMeetings.map((m) => m.leadId!).filter(Boolean))];
+  const leads = await db
+    .select({ id: leadsTable.id, name: leadsTable.name, ownerId: leadsTable.ownerId, ownerRole: usersTable.role })
+    .from(leadsTable)
+    .leftJoin(usersTable, eq(leadsTable.ownerId, usersTable.id))
+    .where(inArray(leadsTable.id, leadIds));
+
+  // Only leads that need reassignment: unowned OR owner is not Sales_Rep/Closer
+  const needsAssignment = leads.filter(
+    (l) => !l.ownerId || !SALES_ROLES.includes(l.ownerRole as "Sales_Rep" | "Closer"),
+  );
+  if (!needsAssignment.length) {
+    return { message: "All meeting leads are already assigned to a sales team member", itemsAffected: 0 };
+  }
+
+  // Get active Sales_Rep and Closer users
+  const salesTeam = await db
+    .select({ id: usersTable.id, name: usersTable.name })
+    .from(usersTable)
+    .where(and(eq(usersTable.isActive, true), inArray(usersTable.role, SALES_ROLES)));
+
+  if (!salesTeam.length) {
+    return { message: "No active Sales Rep or Closer found to assign leads to", itemsAffected: 0 };
+  }
+
+  // Round-robin assignment
+  let assigned = 0;
+  for (let i = 0; i < needsAssignment.length; i++) {
+    const lead = needsAssignment[i];
+    const rep = salesTeam[i % salesTeam.length];
+    await db.update(leadsTable).set({ ownerId: rep.id }).where(eq(leadsTable.id, lead.id));
+    await logActivity({
+      entityType: "lead",
+      entityId: lead.id,
+      action: "owner_assigned",
+      description: `Auto-assigned to ${rep.name} (has upcoming meeting)`,
+      userId: null,
+      metadata: { assignedTo: rep.id, reason: "upcoming_meeting" },
+    });
+    logger.info({ leadId: lead.id, repId: rep.id, repName: rep.name }, "Meeting lead auto-assigned to sales rep");
+    assigned++;
+  }
+
+  return {
+    message: `Assigned ${assigned} lead(s) with upcoming meetings to sales team (round-robin across ${salesTeam.length} rep(s))`,
+    itemsAffected: assigned,
+  };
+}
+
 // ── Registry ────────────────────────────────────────────────────────
 
 export const AUTOMATIONS: AutomationDef[] = [
@@ -336,6 +417,15 @@ export const AUTOMATIONS: AutomationDef[] = [
     description: "When a deal moves to a new pipeline stage, automatically creates the right next-step task for its owner.",
     trigger: "event",
     schedule: "Automatic · on deal stage change",
+  },
+  {
+    key: "assign_meeting_leads",
+    name: "Assign Meeting Leads to Sales Team",
+    description: "Finds leads with upcoming meetings (next 7 days) that have no Sales Rep owner, and round-robin assigns them across active Sales Rep / Closer team members.",
+    trigger: "schedule",
+    schedule: "Daily · 7:00 AM",
+    cron: "0 7 * * *",
+    run: runAssignMeetingLeadsToSales,
   },
 ];
 
