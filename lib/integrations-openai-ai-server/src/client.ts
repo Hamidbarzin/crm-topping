@@ -21,9 +21,7 @@ let _openai: OpenAI | null = null;
 
 export const openai: OpenAI = new Proxy({} as OpenAI, {
   get(_target, prop) {
-    if (!_openai) {
-      _openai = getOpenAI();
-    }
+    if (!_openai) _openai = getOpenAI();
     const val = (_openai as unknown as Record<string | symbol, unknown>)[prop];
     return typeof val === "function" ? val.bind(_openai) : val;
   },
