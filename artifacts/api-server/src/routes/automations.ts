@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { requireAuth, isAdmin } from "../middlewares/auth";
-import { listAutomations, runAutomation } from "../lib/automations";
+import { listAutomations, runAutomation, previewMeetingLeads, assignMeetingLeadsManual } from "../lib/automations";
 
 const router = Router();
 
@@ -10,6 +10,32 @@ router.get("/automations", requireAuth, async (req, res) => {
     res.status(403).json({ error: "Only CEO/Admin can view automations" }); return;
   }
   res.json(await listAutomations());
+});
+
+// Preview which leads would be affected by the assign_meeting_leads automation
+router.get("/automations/assign_meeting_leads/preview", requireAuth, async (req, res) => {
+  if (!isAdmin(req.user!.role)) {
+    res.status(403).json({ error: "Only CEO/Admin can view this" }); return;
+  }
+  res.json(await previewMeetingLeads());
+});
+
+// Manual per-lead assignment (CEO picks exactly who gets what)
+router.post("/automations/assign_meeting_leads/assign", requireAuth, async (req, res) => {
+  if (!isAdmin(req.user!.role)) {
+    res.status(403).json({ error: "Only CEO/Admin can run this" }); return;
+  }
+  const assignments: { leadId: number; userId: number }[] = req.body?.assignments ?? [];
+  if (!Array.isArray(assignments) || assignments.length === 0) {
+    res.status(400).json({ error: "assignments array required" }); return;
+  }
+  try {
+    const result = await assignMeetingLeadsManual(assignments);
+    res.json(result);
+  } catch (err) {
+    req.log.error({ err }, "Manual assignment failed");
+    res.status(500).json({ error: "Assignment failed" });
+  }
 });
 
 router.post("/automations/:key/run", requireAuth, async (req, res) => {

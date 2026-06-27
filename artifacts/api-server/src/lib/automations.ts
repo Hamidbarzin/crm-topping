@@ -384,6 +384,111 @@ async function runAssignMeetingLeadsToSales(params?: Record<string, unknown>): P
   };
 }
 
+// ── Preview & manual assign helpers ─────────────────────────────────
+
+export type MeetingLeadPreviewItem = {
+  leadId: number;
+  leadName: string;
+  company: string | null;
+  currentOwnerId: number | null;
+  currentOwnerName: string | null;
+  meetingId: number;
+  meetingTitle: string;
+  meetingStart: string;
+};
+
+export type MeetingLeadPreview = {
+  leads: MeetingLeadPreviewItem[];
+  salesTeam: { id: number; name: string; role: string }[];
+};
+
+export async function previewMeetingLeads(): Promise<MeetingLeadPreview> {
+  const now = new Date();
+  const weekAhead = new Date(now.getTime() + 7 * DAY_MS);
+
+  const meetings = await db
+    .select({
+      leadId: meetingsTable.leadId,
+      meetingId: meetingsTable.id,
+      meetingTitle: meetingsTable.title,
+      startTime: meetingsTable.startTime,
+    })
+    .from(meetingsTable)
+    .where(
+      and(
+        eq(meetingsTable.status, "scheduled"),
+        isNotNull(meetingsTable.leadId),
+        gte(meetingsTable.startTime, now),
+        lt(meetingsTable.startTime, weekAhead),
+      ),
+    );
+
+  const leadIds = [...new Set(meetings.map((m) => m.leadId!).filter(Boolean))];
+
+  let leads: MeetingLeadPreviewItem[] = [];
+  if (leadIds.length) {
+    const rows = await db
+      .select({
+        id: leadsTable.id,
+        name: leadsTable.name,
+        company: leadsTable.company,
+        ownerId: leadsTable.ownerId,
+        ownerName: usersTable.name,
+        ownerRole: usersTable.role,
+      })
+      .from(leadsTable)
+      .leftJoin(usersTable, eq(leadsTable.ownerId, usersTable.id))
+      .where(inArray(leadsTable.id, leadIds));
+
+    leads = rows.map((l) => {
+      const mtg = meetings.find((m) => m.leadId === l.id);
+      return {
+        leadId: l.id,
+        leadName: l.name,
+        company: l.company ?? null,
+        currentOwnerId: l.ownerId ?? null,
+        currentOwnerName: l.ownerName ?? null,
+        meetingId: mtg?.meetingId ?? 0,
+        meetingTitle: mtg?.meetingTitle ?? "",
+        meetingStart: mtg?.startTime?.toISOString() ?? "",
+      };
+    });
+  }
+
+  const salesTeam = await db
+    .select({ id: usersTable.id, name: usersTable.name, role: usersTable.role })
+    .from(usersTable)
+    .where(eq(usersTable.isActive, true));
+
+  return { leads, salesTeam };
+}
+
+export async function assignMeetingLeadsManual(
+  assignments: { leadId: number; userId: number }[],
+): Promise<{ assigned: number; details: { leadName: string; userName: string }[] }> {
+  const details: { leadName: string; userName: string }[] = [];
+
+  for (const { leadId, userId } of assignments) {
+    const [lead] = await db.select({ name: leadsTable.name }).from(leadsTable).where(eq(leadsTable.id, leadId));
+    const [user] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, userId));
+    if (!lead || !user) continue;
+
+    await db.update(leadsTable).set({ ownerId: userId }).where(eq(leadsTable.id, leadId));
+    await logActivity({
+      entityType: "lead",
+      entityId: leadId,
+      action: "owner_assigned",
+      description: `Manually assigned to ${user.name} by CEO`,
+      userId: null,
+      metadata: { assignedTo: userId, reason: "manual_meeting_assignment" },
+    });
+    details.push({ leadName: lead.name, userName: user.name });
+    logger.info({ leadId, userId, userName: user.name }, "Lead manually assigned by CEO");
+  }
+
+  return { assigned: details.length, details };
+}
+
 // ── Registry ────────────────────────────────────────────────────────
 
 export const AUTOMATIONS: AutomationDef[] = [
