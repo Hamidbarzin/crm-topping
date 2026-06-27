@@ -380,7 +380,7 @@ export default function LeadsPage() {
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label>Title</Label>
-              <Input value={meetingForm.title} onChange={e => setMeetingForm(f => ({ ...f, title: e.target.value }))} placeholder='Defaults to "Meeting with <lead>"' />
+              <Input value={meetingForm.title} onChange={e => setMeetingForm(f => ({ ...f, title: e.target.value }))} placeholder="Defaults to: Meeting with lead name" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
