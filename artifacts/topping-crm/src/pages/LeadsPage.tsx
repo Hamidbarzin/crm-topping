@@ -9,12 +9,18 @@ import { getListLeadsQueryKey } from "@workspace/api-client-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel,
+  AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -59,11 +65,17 @@ const priorityIcon: Record<string, string> = { HOT: "🔥", WARM: "🟡", COLD: 
 export default function LeadsPage() {
   const { user } = useAuth();
   const isObserver = user?.role === "Marketing_Manager";
+  const isAdminUser = user?.role === "Admin" || user?.role === "CEO";
 
   const { data: leads, isLoading } = useListLeads();
   const qc = useQueryClient();
   const [, setLocation] = useLocation();
   const [search, setSearch] = useState("");
+
+  // ─── Selection state (admin only) ───
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const invalidate = () => qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
 
@@ -96,26 +108,75 @@ export default function LeadsPage() {
 
   const openEdit = (lead: typeof filtered[number]) => setLocation(`/leads/${lead.id}`);
 
+  // ─── Checkbox helpers ───
+  const allSelected = filtered.length > 0 && filtered.every(l => selectedIds.has(l.id));
+  const someSelected = filtered.some(l => selectedIds.has(l.id));
+
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map(l => l.id)));
+    }
+  };
+
+  const toggleOne = (id: number) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  // ─── Bulk delete ───
+  const handleBulkDelete = async () => {
+    setIsDeleting(true);
+    const ids = Array.from(selectedIds);
+    for (const id of ids) {
+      await new Promise<void>((resolve) => {
+        deleteLead.mutate({ id }, { onSettled: () => resolve() });
+      });
+    }
+    setSelectedIds(new Set());
+    setIsDeleting(false);
+    setConfirmDeleteOpen(false);
+    invalidate();
+  };
+
   return (
     <AppLayout>
       <div className="p-6 space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-bold">Leads</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
               {filtered.length} {isObserver ? "total leads (read-only)" : "your leads"}
             </p>
           </div>
-          {!isObserver && (
-            <Button size="sm" onClick={() => setLocation("/leads/new")}>
-              <Plus className="w-4 h-4 mr-1.5" />New Lead
-            </Button>
-          )}
-          {isObserver && (
-            <Badge variant="outline" className="text-xs text-muted-foreground border-border px-3 py-1">
-              Observer — read only
-            </Badge>
-          )}
+          <div className="flex items-center gap-2">
+            {/* Admin bulk-delete button */}
+            {isAdminUser && selectedIds.size > 0 && (
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setConfirmDeleteOpen(true)}
+              >
+                <Trash2 className="w-4 h-4 mr-1.5" />
+                Delete Selected ({selectedIds.size})
+              </Button>
+            )}
+            {!isObserver && (
+              <Button size="sm" onClick={() => setLocation("/leads/new")}>
+                <Plus className="w-4 h-4 mr-1.5" />New Lead
+              </Button>
+            )}
+            {isObserver && (
+              <Badge variant="outline" className="text-xs text-muted-foreground border-border px-3 py-1">
+                Observer — read only
+              </Badge>
+            )}
+          </div>
         </div>
 
         <div className="relative">
@@ -127,6 +188,16 @@ export default function LeadsPage() {
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/40">
+                {isAdminUser && (
+                  <TableHead className="w-10">
+                    <Checkbox
+                      checked={allSelected}
+                      onCheckedChange={toggleAll}
+                      aria-label="Select all"
+                      className={cn(someSelected && !allSelected && "opacity-50")}
+                    />
+                  </TableHead>
+                )}
                 <TableHead className="text-xs font-semibold">Name</TableHead>
                 <TableHead className="text-xs font-semibold">Company</TableHead>
                 <TableHead className="text-xs font-semibold">Status</TableHead>
@@ -139,19 +210,28 @@ export default function LeadsPage() {
             </TableHeader>
             <TableBody>
               {isLoading && [...Array(5)].map((_, i) => (
-                <TableRow key={i}><TableCell colSpan={isObserver ? 8 : 7}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
+                <TableRow key={i}><TableCell colSpan={isAdminUser ? (isObserver ? 9 : 8) : (isObserver ? 8 : 7)}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
               ))}
               {!isLoading && filtered.length === 0 && (
-                <TableRow><TableCell colSpan={isObserver ? 8 : 7} className="text-center text-muted-foreground py-10 text-sm">
+                <TableRow><TableCell colSpan={isAdminUser ? (isObserver ? 9 : 8) : (isObserver ? 8 : 7)} className="text-center text-muted-foreground py-10 text-sm">
                   {isObserver ? "No leads found" : "You have no leads yet. Create your first one!"}
                 </TableCell></TableRow>
               )}
               {filtered.map(lead => (
                 <TableRow
                   key={lead.id}
-                  className="hover:bg-muted/30 cursor-pointer"
+                  className={cn("hover:bg-muted/30 cursor-pointer", selectedIds.has(lead.id) && "bg-primary/5")}
                   onClick={() => openEdit(lead)}
                 >
+                  {isAdminUser && (
+                    <TableCell onClick={e => e.stopPropagation()}>
+                      <Checkbox
+                        checked={selectedIds.has(lead.id)}
+                        onCheckedChange={() => toggleOne(lead.id)}
+                        aria-label={`Select ${lead.name}`}
+                      />
+                    </TableCell>
+                  )}
                   <TableCell>
                     <div className="font-medium text-sm">{lead.name}</div>
                     {lead.email && <div className="text-xs text-muted-foreground">{lead.email}</div>}
@@ -220,6 +300,33 @@ export default function LeadsPage() {
         </div>
       </div>
 
+      {/* ─── Bulk Delete Confirmation ─── */}
+      <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>مطمئنی؟</AlertDialogTitle>
+            <AlertDialogDescription>
+              در حال حذف <strong>{selectedIds.size}</strong> لید هستی. این عملیات قابل بازگشت نیست.
+              آیا مطمئنی که می‌خوای ادامه بدی؟
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>انصراف</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleBulkDelete}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isDeleting ? (
+                <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />در حال حذف…</>
+              ) : (
+                <>بله، حذف کن</>
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Log Activity dialog */}
       <Dialog open={activityLeadId != null} onOpenChange={o => { if (!o) setActivityLeadId(null); }}>
         <DialogContent className="max-w-md">
@@ -273,7 +380,7 @@ export default function LeadsPage() {
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label>Title</Label>
-              <Input value={meetingForm.title} onChange={e => setMeetingForm(f => ({ ...f, title: e.target.value }))} placeholder="Defaults to “Meeting with <lead>”" />
+              <Input value={meetingForm.title} onChange={e => setMeetingForm(f => ({ ...f, title: e.target.value }))} placeholder='Defaults to "Meeting with <lead>"' />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
