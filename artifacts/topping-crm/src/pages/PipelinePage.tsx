@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import {
   Phone, Mail, Clock, Building2, CalendarPlus, ClipboardList, Loader2,
-  MessageCircle, Download, Printer, Archive, ArchiveRestore,
+  MessageCircle, Download, Printer,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { format, isPast, isToday } from "date-fns";
@@ -75,14 +75,12 @@ function authFetch(path: string, init?: RequestInit) {
 type Lead = NonNullable<ReturnType<typeof useListLeads>["data"]>[number];
 
 // ── Lead card ─────────────────────────────────────────────────────────────────
-function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, onArchive, stageChanging, archiving }: {
-  lead: Lead & { isArchived?: boolean };
+function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, stageChanging }: {
+  lead: Lead;
   onLogActivity: (id: number) => void;
   onScheduleMeeting: (id: number) => void;
   onStageChange: (id: number, stage: StageKey) => void;
-  onArchive: (id: number, archive: boolean) => void;
   stageChanging: number | null;
-  archiving: number | null;
 }) {
   const overdue = lead.nextActionDate && isPast(new Date(lead.nextActionDate)) && !isToday(new Date(lead.nextActionDate));
   const dueToday = lead.nextActionDate && isToday(new Date(lead.nextActionDate));
@@ -199,20 +197,6 @@ function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, onArc
               <MessageCircle className="w-3 h-3" />
             </Button>
           )}
-          <Button
-            size="sm" variant="ghost"
-            className="h-6 text-[10px] gap-1 text-muted-foreground hover:text-amber-500 px-1"
-            onClick={() => onArchive(lead.id, !lead.isArchived)}
-            title={lead.isArchived ? "Restore from Archive" : "Send to Archive"}
-            disabled={archiving === lead.id}
-          >
-            {archiving === lead.id
-              ? <Loader2 className="w-3 h-3 animate-spin" />
-              : lead.isArchived
-                ? <ArchiveRestore className="w-3 h-3" />
-                : <Archive className="w-3 h-3" />
-            }
-          </Button>
         </div>
       </CardContent>
     </Card>
@@ -227,8 +211,6 @@ export default function PipelinePage() {
   const { toast } = useToast();
 
   const [stageChanging, setStageChanging] = useState<number | null>(null);
-  const [archiving, setArchiving] = useState<number | null>(null);
-  const [showArchived, setShowArchived] = useState(false);
   const [activityLeadId, setActivityLeadId] = useState<number | null>(null);
   const [meetingLeadId, setMeetingLeadId] = useState<number | null>(null);
 
@@ -293,36 +275,13 @@ export default function PipelinePage() {
   const openActivity = (id: number) => { setActivityForm(emptyActivity); setActivityLeadId(id); };
   const openMeeting = (id: number) => { setMeetingForm(emptyMeeting); setMeetingLeadId(id); };
 
-  async function handleArchive(leadId: number, archive: boolean) {
-    setArchiving(leadId);
-    try {
-      const token = localStorage.getItem("crm_token");
-      const res = await fetch(`/api/leads/${leadId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ isArchived: archive }),
-      });
-      if (!res.ok) { toast({ title: "Couldn't archive lead", variant: "destructive" }); return; }
-      await qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
-      toast({ title: archive ? "Lead archived" : "Lead restored", description: archive ? "Removed from pipeline view" : "Back in pipeline" });
-    } catch {
-      toast({ title: "Network error", variant: "destructive" });
-    } finally {
-      setArchiving(null);
-    }
-  }
+  // Separate leads by stage (all leads returned by API are active non-archived)
+  const byStage = (stageKey: StageKey) => (leads ?? []).filter(l => l.stage === stageKey);
 
-  // Active (non-archived) leads only for the board; archived leads shown separately
-  const activeLeads = (leads ?? []).filter(l => !(l as Lead & { isArchived?: boolean }).isArchived);
-  const archivedLeads = (leads ?? []).filter(l => (l as Lead & { isArchived?: boolean }).isArchived);
-
-  // Separate leads by stage
-  const byStage = (stageKey: StageKey) => activeLeads.filter(l => l.stage === stageKey);
-
-  const totalValue = activeLeads.reduce((s, l) =>
+  const totalValue = (leads ?? []).reduce((s, l) =>
     !["closed_lost"].includes(l.stage) ? s + Number(l.value ?? 0) : s, 0);
-  const openCount = activeLeads.filter(l => !["closed_won", "closed_lost"].includes(l.stage)).length;
-  const overdueCount = activeLeads.filter(l =>
+  const openCount = (leads ?? []).filter(l => !["closed_won", "closed_lost"].includes(l.stage)).length;
+  const overdueCount = (leads ?? []).filter(l =>
     l.nextActionDate && isPast(new Date(l.nextActionDate)) && !isToday(new Date(l.nextActionDate))
   ).length;
 
@@ -346,16 +305,6 @@ export default function PipelinePage() {
             </div>
           </div>
           <div className="flex items-center gap-2 print:hidden">
-            {archivedLeads.length > 0 && (
-              <Button
-                size="sm" variant={showArchived ? "secondary" : "outline"}
-                onClick={() => setShowArchived(v => !v)}
-                className="gap-1.5"
-              >
-                <Archive className="w-4 h-4" />
-                Archived ({archivedLeads.length})
-              </Button>
-            )}
             <Button size="sm" variant="outline" onClick={() => window.print()} title="Print pipeline">
               <Printer className="w-4 h-4 mr-1.5" />Print
             </Button>
@@ -417,13 +366,11 @@ export default function PipelinePage() {
                     {stageLeads.map(lead => (
                       <LeadCard
                         key={lead.id}
-                        lead={lead as Lead & { isArchived?: boolean }}
+                        lead={lead}
                         onLogActivity={openActivity}
                         onScheduleMeeting={openMeeting}
                         onStageChange={handleStageChange}
-                        onArchive={handleArchive}
                         stageChanging={stageChanging}
-                        archiving={archiving}
                       />
                     ))}
                     {stageLeads.length === 0 && (
@@ -438,56 +385,6 @@ export default function PipelinePage() {
           </div>
         )}
 
-        {/* ── Archived Leads ── */}
-        {showArchived && archivedLeads.length > 0 && (
-          <div className="mt-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Archive className="w-4 h-4 text-muted-foreground" />
-              <h2 className="text-sm font-semibold text-muted-foreground">Archived Leads ({archivedLeads.length})</h2>
-            </div>
-            <div className="rounded-lg border border-dashed border-border overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-muted/30 text-xs">
-                    <th className="text-left font-semibold px-4 py-2.5">Name</th>
-                    <th className="text-left font-semibold px-4 py-2.5">Company</th>
-                    <th className="text-left font-semibold px-4 py-2.5">Stage</th>
-                    <th className="text-right font-semibold px-4 py-2.5">Value</th>
-                    <th className="px-4 py-2.5"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {archivedLeads.map((lead, i) => (
-                    <tr key={lead.id} className={cn("border-t border-border", i % 2 === 0 && "bg-muted/10")}>
-                      <td className="px-4 py-2.5 font-medium">{lead.name}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{(lead as any).companyName ?? "—"}</td>
-                      <td className="px-4 py-2.5">
-                        <span className="text-xs text-muted-foreground capitalize">{lead.stage.replace(/_/g, " ")}</span>
-                      </td>
-                      <td className="px-4 py-2.5 text-right text-muted-foreground">
-                        {lead.value ? `$${Number(lead.value).toLocaleString()}` : "—"}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <Button
-                          size="sm" variant="ghost"
-                          className="h-7 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
-                          onClick={() => handleArchive(lead.id, false)}
-                          disabled={archiving === lead.id}
-                        >
-                          {archiving === lead.id
-                            ? <Loader2 className="w-3 h-3 animate-spin" />
-                            : <ArchiveRestore className="w-3 h-3" />
-                          }
-                          Restore
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* ── Log Activity Dialog ── */}

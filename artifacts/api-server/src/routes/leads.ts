@@ -54,15 +54,17 @@ router.get("/leads", requireAuth, async (req, res) => {
       activityType: leadsTable.activityType,
       nextActionDate: leadsTable.nextActionDate, meetingDate: leadsTable.meetingDate,
       emailsSent: leadsTable.emailsSent, emailsReceived: leadsTable.emailsReceived,
+      isArchived: leadsTable.isArchived,
       createdAt: leadsTable.createdAt,
     })
     .from(leadsTable)
     .leftJoin(companiesTable, eq(leadsTable.companyId, companiesTable.id))
     .leftJoin(usersTable, eq(leadsTable.ownerId, usersTable.id));
 
+  const baseWhere = eq(leadsTable.isArchived, false);
   const leads = isManager(role)
-    ? await query.orderBy(leadsTable.createdAt)
-    : await query.where(eq(leadsTable.ownerId, userId)).orderBy(leadsTable.createdAt);
+    ? await query.where(baseWhere).orderBy(leadsTable.createdAt)
+    : await query.where(and(baseWhere, eq(leadsTable.ownerId, userId))).orderBy(leadsTable.createdAt);
 
   res.json(leads);
 });

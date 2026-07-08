@@ -26,7 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Search, Trash2, Eye, Loader2, MoreHorizontal, ClipboardList, CalendarPlus, ArrowRight, Download, Printer } from "lucide-react";
+import { Plus, Search, Trash2, Eye, Loader2, MoreHorizontal, ClipboardList, CalendarPlus, ArrowRight, Download, Printer, Archive } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 
@@ -79,6 +79,25 @@ export default function LeadsPage() {
 
   const invalidate = () => qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
   const [pipelineLoading, setPipelineLoading] = useState<number | null>(null);
+  const [archiveLoading, setArchiveLoading] = useState<number | null>(null);
+
+  const archiveLead = async (leadId: number) => {
+    setArchiveLoading(leadId);
+    try {
+      const token = localStorage.getItem("crm_token");
+      const res = await fetch(`/api/leads/${leadId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ isArchived: true }),
+      });
+      if (!res.ok) { alert("Could not archive lead"); return; }
+      invalidate();
+    } catch {
+      alert("Network error");
+    } finally {
+      setArchiveLoading(null);
+    }
+  };
 
   const sendToPipeline = async (leadId: number) => {
     setPipelineLoading(leadId);
@@ -335,6 +354,15 @@ export default function LeadsPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" onClick={e => e.stopPropagation()}>
+                          <DropdownMenuItem
+                            onClick={() => archiveLead(lead.id)}
+                            disabled={archiveLoading === lead.id}
+                          >
+                            {archiveLoading === lead.id
+                              ? <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />
+                              : <Archive className="w-3.5 h-3.5 mr-2 text-amber-500" />}
+                            Send to Archive
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => sendToPipeline(lead.id)}
                             disabled={pipelineLoading === lead.id}

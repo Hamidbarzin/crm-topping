@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, GitMerge, Users,
   Calendar, ListChecks, BarChart2, Settings,
-  LogOut, Menu, X, TrendingUp, ChevronRight, DollarSign, BookOpen, Sparkles, ShieldCheck, KeyRound, Zap, Briefcase, Calculator
+  LogOut, Menu, X, TrendingUp, ChevronRight, DollarSign, BookOpen, Sparkles, ShieldCheck, KeyRound, Zap, Briefcase, Calculator, Archive
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +46,7 @@ const navGroups: NavGroup[] = [
     items: [
       { label: "Pipeline", href: "/pipeline", icon: GitMerge },
       { label: "Leads", href: "/leads", icon: TrendingUp },
+      { label: "Archive", href: "/archive", icon: Archive },
     ],
   },
   {

@@ -25,6 +25,7 @@ import SettingsPage from "@/pages/SettingsPage";
 import FinancePage from "@/pages/FinancePage";
 import BookingRequestsPage from "@/pages/BookingRequestsPage";
 import PermissionsPage from "@/pages/PermissionsPage";
+import ArchivePage from "@/pages/ArchivePage";
 import AutomationsPage from "@/pages/AutomationsPage";
 import MyWorkPage from "@/pages/MyWorkPage";
 import CommissionCalculatorPage from "@/pages/CommissionCalculatorPage";
@@ -114,6 +115,9 @@ function Router() {
       </Route>
       <Route path="/permissions">
         <ProtectedRoute><PermissionsPage /></ProtectedRoute>
+      </Route>
+      <Route path="/archive">
+        <ProtectedRoute><ArchivePage /></ProtectedRoute>
       </Route>
       <Route path="/automations">
         <ProtectedRoute><AutomationsPage /></ProtectedRoute>
