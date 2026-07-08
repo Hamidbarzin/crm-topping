@@ -167,16 +167,15 @@ router.post("/auth/register", async (req, res) => {
   const [user] = await db.insert(usersTable).values({
     email, name, passwordHash, slug: slug || null,
     role: chosenRole as typeof usersTable.$inferInsert.role,
-    isActive: true,
+    isActive: false,
   }).returning();
 
-  const token = signToken({ userId: user.id, email: user.email, role: user.role });
+  // New self-registered users are inactive until an admin approves them.
+  // Return 201 with pending flag (no token) so the frontend shows the approval message.
   res.status(201).json({
-    token,
-    user: {
-      id: user.id, email: user.email, name: user.name, role: user.role,
-      slug: user.slug, avatarUrl: user.avatarUrl, isActive: user.isActive, createdAt: user.createdAt,
-    },
+    pending: true,
+    message: "Your account has been created and is awaiting admin approval. You will be able to log in once an admin activates your account.",
+    user: { id: user.id, email: user.email, name: user.name, role: user.role },
   });
 });
 
