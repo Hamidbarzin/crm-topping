@@ -1,24 +1,12 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { useLocation, Link } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { useLogin } from "@workspace/api-client-react";
+import GoogleSignInSection from "@/components/auth/GoogleSignInSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
-
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        id: {
-          initialize: (cfg: { client_id: string; auto_select?: boolean; callback: (r: { credential: string }) => void }) => void;
-          renderButton: (el: HTMLElement, cfg: object) => void;
-        };
-      };
-    };
-  }
-}
+import { AlertCircle } from "lucide-react";
 
 export default function LoginPage() {
   const [, navigate] = useLocation();
@@ -26,65 +14,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const googleBtnRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    fetch("/api/auth/config").then(r => r.json()).then(d => {
-      if (d.googleClientId) setGoogleClientId(d.googleClientId);
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!googleClientId) return;
-    const scriptId = "gsi-script";
-    if (document.getElementById(scriptId)) {
-      initGoogle(googleClientId);
-      return;
-    }
-    const script = document.createElement("script");
-    script.id = scriptId;
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    script.onload = () => initGoogle(googleClientId);
-    document.head.appendChild(script);
-  }, [googleClientId]);
-
-  const initGoogle = (clientId: string) => {
-    if (!window.google || !googleBtnRef.current) return;
-    window.google.accounts.id.initialize({
-      client_id: clientId,
-      auto_select: false,
-      callback: async ({ credential }) => {
-        setGoogleLoading(true);
-        setError("");
-        try {
-          const res = await fetch("/api/auth/google", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ credential }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Google sign-in failed");
-          login(data.token, data.user);
-          navigate("/dashboard");
-        } catch (e: unknown) {
-          setError(e instanceof Error ? e.message : "Google sign-in failed");
-        } finally {
-          setGoogleLoading(false);
-        }
-      },
-    });
-    const btnWidth = googleBtnRef.current.offsetWidth || 400;
-    window.google.accounts.id.renderButton(googleBtnRef.current, {
-      theme: "outline",
-      size: "large",
-      width: btnWidth,
-      text: "continue_with",
-    });
-  };
+  const [info, setInfo] = useState("");
 
   const loginMutation = useLogin({
     mutation: {
@@ -101,6 +31,7 @@ export default function LoginPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setInfo("");
     loginMutation.mutate({ data: { email, password } });
   };
 
@@ -159,24 +90,24 @@ export default function LoginPage() {
             <p className="text-sm text-muted-foreground mt-1">Enter your credentials to access the platform</p>
           </div>
 
-          {/* Google Sign-In button */}
-          {googleClientId && (
-            <div className="mb-5">
-              {googleLoading ? (
-                <div className="flex items-center justify-center gap-2 h-10 border rounded-md text-sm text-muted-foreground">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Signing in with Google...
-                </div>
-              ) : (
-                <div ref={googleBtnRef} className="w-full" />
-              )}
-              <div className="flex items-center gap-3 my-5">
-                <div className="flex-1 h-px bg-border" />
-                <span className="text-xs text-muted-foreground">or sign in with email</span>
-                <div className="flex-1 h-px bg-border" />
-              </div>
-            </div>
-          )}
+          <GoogleSignInSection
+            buttonText="signin_with"
+            dividerText="or sign in with email"
+            onSuccess={(token, user) => {
+              setError("");
+              setInfo("");
+              login(token, user as Parameters<typeof login>[1]);
+              navigate("/dashboard");
+            }}
+            onPending={(message) => {
+              setError("");
+              setInfo(message);
+            }}
+            onError={(message) => {
+              setInfo("");
+              setError(message);
+            }}
+          />
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
@@ -206,6 +137,12 @@ export default function LoginPage() {
                 className="h-10"
               />
             </div>
+
+            {info && (
+              <div className="text-sm text-amber-700 dark:text-amber-400 bg-amber-500/10 rounded-md px-3 py-2">
+                {info}
+              </div>
+            )}
 
             {error && (
               <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 rounded-md px-3 py-2">

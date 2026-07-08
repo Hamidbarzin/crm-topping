@@ -6,6 +6,7 @@ import {
 } from "@workspace/db";
 import { eq, or, sql, type SQL } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
+import { aiRateLimit } from "../middlewares/rateLimit";
 import { openai } from "@workspace/integrations-openai-ai-server";
 
 const router = Router();
@@ -15,7 +16,7 @@ function isManager(role: string) {
   return MANAGER_ROLES.includes(role);
 }
 
-router.post("/assistant/ask", requireAuth, async (req, res) => {
+router.post("/assistant/ask", aiRateLimit, requireAuth, async (req, res) => {
   const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
   if (!question) {
     res.status(400).json({ error: "A question is required" });

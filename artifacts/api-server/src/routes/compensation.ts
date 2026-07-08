@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../middlewares/auth";
+import { aiRateLimit } from "../middlewares/rateLimit";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import {
   calculateCompensation,
@@ -62,7 +63,7 @@ router.post("/compensation/calculate", requireAuth, (req, res) => {
   res.json(result);
 });
 
-router.post("/compensation/ask", requireAuth, async (req, res) => {
+router.post("/compensation/ask", aiRateLimit, requireAuth, async (req, res) => {
   const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
   if (!question) {
     res.status(400).json({ error: "A question is required" });

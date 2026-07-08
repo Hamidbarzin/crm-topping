@@ -11,14 +11,16 @@ async function seed() {
     process.exit(0);
   }
 
-  const hash = await bcrypt.hash("admin123", 10);
+  const adminEmail = process.env.ADMIN_EMAIL ?? "toppingcourier.ca@gmail.com";
+  const adminPassword = process.env.ADMIN_PASSWORD ?? "changeme-on-first-run";
+  const hash = await bcrypt.hash(adminPassword, 10);
 
   const [admin] = await db.insert(usersTable).values({
-    email: "admin@toppingcourier.ca",
-    name: "Alex Topping",
+    email: adminEmail,
+    name: process.env.ADMIN_NAME ?? "Barzin Topping",
     passwordHash: hash,
     role: "CEO",
-    slug: "alex",
+    slug: "barzin",
     isActive: true,
   }).returning();
   console.log("Created admin user:", admin.email);
@@ -75,7 +77,7 @@ async function seed() {
   console.log("Created deals.");
 
   console.log("\nSeed complete!");
-  console.log("Login: admin@toppingcourier.ca / admin123");
+  console.log("Login:", adminEmail, "/ (password from ADMIN_PASSWORD env)");
   process.exit(0);
 }
 

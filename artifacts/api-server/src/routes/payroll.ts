@@ -5,6 +5,7 @@ import {
 } from "@workspace/db";
 import { eq, and, sql, gte, lte } from "drizzle-orm";
 import { requireAuth, isAdmin } from "../middlewares/auth";
+import { aiRateLimit } from "../middlewares/rateLimit";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { sendEmail } from "../lib/mail";
 
@@ -34,7 +35,7 @@ function performanceBonus(newClients: number): number {
   return 0;
 }
 
-router.post("/payroll/calculate", requireAuth, async (req, res) => {
+router.post("/payroll/calculate", aiRateLimit, requireAuth, async (req, res) => {
   const { userId, periodMonth, periodYear } = req.body;
   const month = Number(periodMonth), year = Number(periodYear);
   if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 9999) {

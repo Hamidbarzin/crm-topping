@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import { useAuth } from "@/lib/auth";
+import GoogleSignInSection from "@/components/auth/GoogleSignInSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,10 +15,21 @@ const ROLE_OPTIONS = [
 ];
 
 export default function RegisterPage() {
+  const [, navigate] = useLocation();
+  const { login } = useAuth();
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "Employee", slug: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
+  const [pendingMessage, setPendingMessage] = useState("");
+  const [registeredEmail, setRegisteredEmail] = useState("");
+
+  const showPending = (message: string, email?: string) => {
+    setPendingMessage(message);
+    setRegisteredEmail(email || form.email);
+    setPending(true);
+    setError("");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,7 +53,10 @@ export default function RegisterPage() {
         return;
       }
       if (data.pending) {
-        setPending(true);
+        showPending(
+          data.message || "Your account is pending admin approval.",
+          data.user?.email || form.email,
+        );
         return;
       }
       setError("Unexpected response from server. Please contact an administrator.");
@@ -68,10 +84,10 @@ export default function RegisterPage() {
             </div>
             <h2 className="text-xl font-bold">Account Created!</h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Your account is <strong>pending admin approval</strong>. You'll be able to sign in once an administrator activates your account.
+              {pendingMessage || "Your account is pending admin approval."}
             </p>
             <p className="text-xs text-muted-foreground">
-              Registered as: <span className="font-medium text-foreground">{form.email}</span>
+              Registered as: <span className="font-medium text-foreground">{registeredEmail}</span>
             </p>
             <Link href="/login">
               <Button variant="outline" className="w-full mt-2">Back to Sign In</Button>
@@ -80,9 +96,24 @@ export default function RegisterPage() {
         ) : (
           <>
             <h2 className="text-2xl font-bold text-foreground">Create account</h2>
-            <p className="text-sm text-muted-foreground mt-1">Set up your Topping CRM account</p>
+            <p className="text-sm text-muted-foreground mt-1">Sign up with Google or email</p>
 
-            <form onSubmit={handleSubmit} className="space-y-4 mt-6">
+            <div className="mt-6">
+              <GoogleSignInSection
+                buttonText="signup_with"
+                dividerText="or register with email"
+                onSuccess={(token, user) => {
+                  login(token, user as Parameters<typeof login>[1]);
+                  navigate("/dashboard");
+                }}
+                onPending={(message) => {
+                  showPending(message);
+                }}
+                onError={(message) => setError(message)}
+              />
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <Label className="text-sm">Full name</Label>
                 <Input
@@ -156,7 +187,7 @@ export default function RegisterPage() {
               <Link href="/login" className="text-primary font-medium hover:underline">Sign in</Link>
             </p>
             <p className="mt-2 text-xs text-center text-muted-foreground">
-              New accounts require admin approval before you can sign in.
+              New accounts require admin approval before you can sign in (except in local dev with Google).
             </p>
           </>
         )}

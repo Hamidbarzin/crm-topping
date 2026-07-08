@@ -6,6 +6,7 @@ import {
 } from "@workspace/db";
 import { eq, and, desc } from "drizzle-orm";
 import { requireAuth, isAdmin } from "../middlewares/auth";
+import { aiRateLimit } from "../middlewares/rateLimit";
 import { logActivity } from "../lib/activity";
 import { sendEmail } from "../lib/mail";
 import { openai } from "@workspace/integrations-openai-ai-server";
@@ -39,6 +40,8 @@ function num(v: unknown): number {
 
 router.get("/leads", requireAuth, async (req, res) => {
   const { userId, role } = req.user!;
+  const archivedParam = req.query.archived;
+
   const query = db
     .select({
       id: leadsTable.id, name: leadsTable.name, email: leadsTable.email,
@@ -61,10 +64,20 @@ router.get("/leads", requireAuth, async (req, res) => {
     .leftJoin(companiesTable, eq(leadsTable.companyId, companiesTable.id))
     .leftJoin(usersTable, eq(leadsTable.ownerId, usersTable.id));
 
-  const baseWhere = eq(leadsTable.isArchived, false);
-  const leads = isManager(role)
-    ? await query.where(baseWhere).orderBy(leadsTable.createdAt)
-    : await query.where(and(baseWhere, eq(leadsTable.ownerId, userId))).orderBy(leadsTable.createdAt);
+  const archiveWhere =
+    archivedParam === "true"
+      ? eq(leadsTable.isArchived, true)
+      : archivedParam === "all"
+        ? undefined
+        : eq(leadsTable.isArchived, false);
+
+  const scopeWhere = isManager(role) ? undefined : eq(leadsTable.ownerId, userId);
+  const filters = [archiveWhere, scopeWhere].filter(Boolean);
+  const whereClause = filters.length === 0 ? undefined : filters.length === 1 ? filters[0] : and(...filters);
+
+  const leads = whereClause
+    ? await query.where(whereClause).orderBy(desc(leadsTable.createdAt))
+    : await query.orderBy(desc(leadsTable.createdAt));
 
   res.json(leads);
 });
@@ -164,7 +177,7 @@ router.get("/leads/marketing-kpi", requireAuth, async (req, res) => {
   res.json(computeKpi(rows));
 });
 
-router.post("/leads/marketing-report", requireAuth, async (req, res) => {
+router.post("/leads/marketing-report", aiRateLimit, requireAuth, async (req, res) => {
   const { userId, role } = req.user!;
   const rows = await loadKpiRows(userId, role);
   const kpi = computeKpi(rows);
@@ -470,7 +483,7 @@ router.post("/leads/:id/pipeline-stage", requireAuth, async (req, res) => {
 
 // ─── AI LEAD SCORING ──────────────────────────────────────────────────────────
 
-router.post("/leads/:id/score", requireAuth, async (req, res) => {
+router.post("/leads/:id/score", aiRateLimit, requireAuth, async (req, res) => {
   const { userId, role } = req.user!;
   if (isLeadObserver(role)) {
     res.status(403).json({ error: "Marketing Manager is an observer and cannot score leads" }); return;

@@ -1,6 +1,11 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startScheduler } from "./lib/scheduler";
+import { assertProductionSecrets } from "./lib/env";
+import { loadWorkspaceEnv } from "./lib/loadEnv";
+
+loadWorkspaceEnv();
+assertProductionSecrets();
 
 const rawPort = process.env["PORT"];
 

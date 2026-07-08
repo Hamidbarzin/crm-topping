@@ -62,6 +62,8 @@ const priorityColors: Record<string, string> = {
 };
 const priorityIcon: Record<string, string> = { HOT: "🔥", WARM: "🟡", COLD: "❄️" };
 
+const ARCHIVED_LEADS_KEY = ["/api/leads", { archived: true }] as const;
+
 export default function LeadsPage() {
   const { user } = useAuth();
   const isObserver = user?.role === "Marketing_Manager";
@@ -77,7 +79,10 @@ export default function LeadsPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
+    qc.invalidateQueries({ queryKey: ARCHIVED_LEADS_KEY });
+  };
   const [pipelineLoading, setPipelineLoading] = useState<number | null>(null);
   const [archiveLoading, setArchiveLoading] = useState<number | null>(null);
 

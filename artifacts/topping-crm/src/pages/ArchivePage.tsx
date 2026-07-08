@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import AppLayout from "@/components/layout/AppLayout";
-import { useListLeads, getListLeadsQueryKey } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { getListLeadsQueryKey } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,19 @@ import {
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-type Lead = NonNullable<ReturnType<typeof useListLeads>["data"]>[number] & { isArchived?: boolean };
+type Lead = {
+  id: number;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  companyName?: string | null;
+  stage: string;
+  value?: string | null;
+  createdAt: string;
+  isArchived?: boolean;
+};
+
+const ARCHIVED_LEADS_KEY = ["/api/leads", { archived: true }] as const;
 
 const STAGE_LABELS: Record<string, string> = {
   new: "New", contacted: "Contacted", qualified: "Qualified",
@@ -51,16 +63,25 @@ function authFetch(path: string, init?: RequestInit) {
 
 export default function ArchivePage() {
   const { user } = useAuth();
-  const { data: leads, isLoading } = useListLeads();
   const qc = useQueryClient();
   const { toast } = useToast();
+
+  const { data: leads, isLoading } = useQuery({
+    queryKey: ARCHIVED_LEADS_KEY,
+    queryFn: async () => {
+      const res = await authFetch("/api/leads?archived=true");
+      if (!res.ok) throw new Error("Could not load archived leads");
+      return res.json() as Promise<Lead[]>;
+    },
+    enabled: !!user,
+  });
 
   const [search, setSearch] = useState("");
   const [archiving, setArchiving] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
-  const archivedLeads = (leads ?? []).filter(l => (l as Lead).isArchived);
+  const archivedLeads = leads ?? [];
   const filtered = archivedLeads.filter(l =>
     l.name.toLowerCase().includes(search.toLowerCase()) ||
     (l.companyName ?? "").toLowerCase().includes(search.toLowerCase()) ||
@@ -75,7 +96,10 @@ export default function ArchivePage() {
         body: JSON.stringify({ isArchived: false }),
       });
       if (!res.ok) { toast({ title: "Could not restore", variant: "destructive" }); return; }
-      await qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: getListLeadsQueryKey() }),
+        qc.invalidateQueries({ queryKey: ARCHIVED_LEADS_KEY }),
+      ]);
       toast({ title: "Lead restored", description: "Moved back to pipeline" });
     } catch {
       toast({ title: "Network error", variant: "destructive" });
@@ -89,7 +113,10 @@ export default function ArchivePage() {
     try {
       const res = await authFetch(`/api/leads/${leadId}`, { method: "DELETE" });
       if (!res.ok) { toast({ title: "Could not delete", variant: "destructive" }); return; }
-      await qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: getListLeadsQueryKey() }),
+        qc.invalidateQueries({ queryKey: ARCHIVED_LEADS_KEY }),
+      ]);
       toast({ title: "Lead permanently deleted" });
     } catch {
       toast({ title: "Network error", variant: "destructive" });

@@ -4,7 +4,9 @@ import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth, signToken, signResetToken, verifyResetToken } from "../middlewares/auth";
+import { authRateLimit } from "../middlewares/rateLimit";
 import { sendEmail } from "../lib/mail";
+import { isValidGoogleOAuthClientId, googleClientIdConfigError } from "../lib/googleAuth";
 
 const router = Router();
 
@@ -12,6 +14,12 @@ const router = Router();
 // Elevated/managerial roles (CEO, Admin, Marketing_Manager, IT_Manager) are
 // intentionally excluded — only an existing admin can grant those via PATCH /users.
 const SELF_ROLES = ["Sales_Rep", "Closer", "Employee"];
+
+/** New Google accounts are auto-approved in dev unless GOOGLE_REQUIRE_APPROVAL=true. */
+function googleAutoApprove(): boolean {
+  if (process.env.GOOGLE_REQUIRE_APPROVAL === "true") return false;
+  return process.env.NODE_ENV !== "production" || process.env.GOOGLE_AUTO_APPROVE === "true";
+}
 
 // Trusted, server-configured base URL only — never derived from request headers
 // (Origin/Host are attacker-controllable and would allow reset-link poisoning).
@@ -22,7 +30,7 @@ function appBaseUrl(): string {
   return "http://localhost:5000";
 }
 
-router.post("/auth/login", async (req, res) => {
+router.post("/auth/login", authRateLimit, async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     res.status(400).json({ error: "Email and password required" });
@@ -43,7 +51,7 @@ router.post("/auth/login", async (req, res) => {
     return;
   }
   if (!user.isActive) {
-    res.status(403).json({ error: "Your account has been deactivated. Contact an administrator." });
+    res.status(403).json({ error: "Your account is not active. Contact an administrator.", pending: true });
     return;
   }
   const token = signToken({ userId: user.id, email: user.email, role: user.role });
@@ -87,9 +95,10 @@ router.post("/auth/google", async (req, res) => {
   if (!credential) {
     res.status(400).json({ error: "Google credential required" }); return;
   }
-  const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
-  if (!GOOGLE_CLIENT_ID) {
-    res.status(503).json({ error: "Google login is not configured on this server" }); return;
+  const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID?.trim();
+  if (!GOOGLE_CLIENT_ID || !isValidGoogleOAuthClientId(GOOGLE_CLIENT_ID)) {
+    const hint = googleClientIdConfigError(GOOGLE_CLIENT_ID);
+    res.status(503).json({ error: hint || "Google login is not configured on this server" }); return;
   }
 
   const tokenRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`);
@@ -113,6 +122,7 @@ router.post("/auth/google", async (req, res) => {
 
   let [user] = await db.select().from(usersTable).where(eq(usersTable.email, email));
   if (!user) {
+    const active = googleAutoApprove();
     [user] = await db.insert(usersTable).values({
       email,
       name: name || email.split("@")[0],
@@ -120,8 +130,16 @@ router.post("/auth/google", async (req, res) => {
       googleId,
       avatarUrl: picture || null,
       role: "Employee",
-      isActive: true,
+      isActive: active,
     }).returning();
+    if (!active) {
+      res.status(201).json({
+        pending: true,
+        message: "Your Google account has been created and is awaiting admin approval.",
+        user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      });
+      return;
+    }
   } else if (!user.googleId) {
     [user] = await db.update(usersTable)
       .set({ googleId, avatarUrl: user.avatarUrl || picture || null })
@@ -130,7 +148,7 @@ router.post("/auth/google", async (req, res) => {
   }
 
   if (!user.isActive) {
-    res.status(403).json({ error: "Your account has been deactivated. Contact an administrator." });
+    res.status(403).json({ error: "Your account is not active. Contact an administrator.", pending: true });
     return;
   }
 
@@ -146,7 +164,7 @@ router.post("/auth/google", async (req, res) => {
 });
 
 // Self-service registration — creates an account with a user-selected role.
-router.post("/auth/register", async (req, res) => {
+router.post("/auth/register", authRateLimit, async (req, res) => {
   const { email, name, password, role, slug } = req.body as {
     email?: string; name?: string; password?: string; role?: string; slug?: string;
   };
@@ -180,7 +198,7 @@ router.post("/auth/register", async (req, res) => {
 });
 
 // Request a password reset link (emailed via Gmail connector).
-router.post("/auth/forgot-password", async (req, res) => {
+router.post("/auth/forgot-password", authRateLimit, async (req, res) => {
   const { email } = req.body as { email?: string };
   if (!email) { res.status(400).json({ error: "Email is required" }); return; }
 
@@ -211,7 +229,7 @@ router.post("/auth/forgot-password", async (req, res) => {
 });
 
 // Complete a password reset using the token from the email link.
-router.post("/auth/reset-password", async (req, res) => {
+router.post("/auth/reset-password", authRateLimit, async (req, res) => {
   const { token, password } = req.body as { token?: string; password?: string };
   if (!token || !password) { res.status(400).json({ error: "Token and password are required" }); return; }
   if (password.length < 6) { res.status(400).json({ error: "Password must be at least 6 characters" }); return; }
@@ -227,7 +245,13 @@ router.post("/auth/reset-password", async (req, res) => {
 
 // Returns public config (client ID for Google button)
 router.get("/auth/config", (_req, res) => {
-  res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || null });
+  const raw = process.env.GOOGLE_CLIENT_ID?.trim();
+  const configError = googleClientIdConfigError(raw);
+  if (!raw || configError) {
+    res.json({ googleClientId: null, configError });
+    return;
+  }
+  res.json({ googleClientId: raw });
 });
 
 export default router;

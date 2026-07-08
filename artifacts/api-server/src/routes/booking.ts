@@ -2,11 +2,12 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { usersTable, meetingsTable } from "@workspace/db";
 import { eq, and, gt, lt, ne } from "drizzle-orm";
-import { requireAuth } from "../middlewares/auth";
+import { requireAuth, isAdmin } from "../middlewares/auth";
+import { bookingRateLimit } from "../middlewares/rateLimit";
 
 const router = Router();
 
-router.get("/booking/availability", async (req, res) => {
+router.get("/booking/availability", bookingRateLimit, async (req, res) => {
   const { userSlug, date } = req.query;
   if (!userSlug) { res.status(400).json({ error: "userSlug required" }); return; }
   const [user] = await db.select().from(usersTable).where(eq(usersTable.slug, userSlug as string));
@@ -26,7 +27,7 @@ router.get("/booking/availability", async (req, res) => {
   res.json({ slots });
 });
 
-router.post("/booking/book", async (req, res) => {
+router.post("/booking/book", bookingRateLimit, async (req, res) => {
   const { userSlug } = req.query;
   const { clientName, clientEmail, startTime, endTime, notes } = req.body;
   if (!userSlug) { res.status(400).json({ error: "userSlug required" }); return; }
@@ -53,8 +54,8 @@ router.post("/booking/book", async (req, res) => {
 
 router.get("/booking/requests", requireAuth, async (req, res) => {
   const { role } = req.user!;
-  if (!["CEO", "Manager", "Admin"].includes(role)) {
-    res.status(403).json({ error: "Managers only" }); return;
+  if (!isAdmin(role)) {
+    res.status(403).json({ error: "Admin access required" }); return;
   }
   const requests = await db
     .select({
@@ -80,8 +81,8 @@ router.get("/booking/requests", requireAuth, async (req, res) => {
 
 router.patch("/booking/requests/:id/assign", requireAuth, async (req, res) => {
   const { role, userId } = req.user!;
-  if (!["CEO", "Manager", "Admin"].includes(role)) {
-    res.status(403).json({ error: "Managers only" }); return;
+  if (!isAdmin(role)) {
+    res.status(403).json({ error: "Admin access required" }); return;
   }
   const { assignedUserId } = req.body;
   const id = Number(req.params.id);

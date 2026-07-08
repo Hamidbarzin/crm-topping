@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import {
   Phone, Mail, Clock, Building2, CalendarPlus, ClipboardList, Loader2,
-  MessageCircle, Download, Printer,
+  MessageCircle, Download, Printer, Archive,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { format, isPast, isToday } from "date-fns";
@@ -72,15 +72,20 @@ function authFetch(path: string, init?: RequestInit) {
   });
 }
 
+const ARCHIVED_LEADS_KEY = ["/api/leads", { archived: true }] as const;
+
 type Lead = NonNullable<ReturnType<typeof useListLeads>["data"]>[number];
 
 // ── Lead card ─────────────────────────────────────────────────────────────────
-function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, stageChanging }: {
+function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, onArchive, stageChanging, archiving, readOnly }: {
   lead: Lead;
   onLogActivity: (id: number) => void;
   onScheduleMeeting: (id: number) => void;
   onStageChange: (id: number, stage: StageKey) => void;
+  onArchive: (id: number) => void;
   stageChanging: number | null;
+  archiving: number | null;
+  readOnly?: boolean;
 }) {
   const overdue = lead.nextActionDate && isPast(new Date(lead.nextActionDate)) && !isToday(new Date(lead.nextActionDate));
   const dueToday = lead.nextActionDate && isToday(new Date(lead.nextActionDate));
@@ -153,7 +158,7 @@ function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, stage
         <Select
           value={lead.stage}
           onValueChange={(v) => onStageChange(lead.id, v as StageKey)}
-          disabled={stageChanging === lead.id}
+          disabled={readOnly || stageChanging === lead.id}
         >
           <SelectTrigger className="h-6 text-[10px] bg-muted border-0 px-2 py-0 rounded">
             {stageChanging === lead.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <SelectValue />}
@@ -174,6 +179,7 @@ function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, stage
             className="h-6 flex-1 text-[10px] gap-1 text-muted-foreground hover:text-foreground px-1"
             onClick={() => onLogActivity(lead.id)}
             title="Log Activity"
+            disabled={readOnly}
           >
             <ClipboardList className="w-3 h-3" />
             <span className="hidden sm:inline">Activity</span>
@@ -183,6 +189,7 @@ function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, stage
             className="h-6 flex-1 text-[10px] gap-1 text-muted-foreground hover:text-foreground px-1"
             onClick={() => onScheduleMeeting(lead.id)}
             title="Schedule Meeting"
+            disabled={readOnly}
           >
             <CalendarPlus className="w-3 h-3" />
             <span className="hidden sm:inline">Meeting</span>
@@ -197,6 +204,19 @@ function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, stage
               <MessageCircle className="w-3 h-3" />
             </Button>
           )}
+          {!readOnly && (
+            <Button
+              size="sm" variant="ghost"
+              className="h-6 flex-1 text-[10px] gap-1 text-muted-foreground hover:text-amber-500 px-1"
+              onClick={() => onArchive(lead.id)}
+              disabled={archiving === lead.id}
+              title="Send to Archive"
+            >
+              {archiving === lead.id
+                ? <Loader2 className="w-3 h-3 animate-spin" />
+                : <Archive className="w-3 h-3" />}
+            </Button>
+          )}
         </div>
       </CardContent>
     </Card>
@@ -207,10 +227,12 @@ function LeadCard({ lead, onLogActivity, onScheduleMeeting, onStageChange, stage
 export default function PipelinePage() {
   const { data: leads, isLoading } = useListLeads();
   const { user } = useAuth();
+  const isObserver = user?.role === "Marketing_Manager";
   const qc = useQueryClient();
   const { toast } = useToast();
 
   const [stageChanging, setStageChanging] = useState<number | null>(null);
+  const [archiving, setArchiving] = useState<number | null>(null);
   const [activityLeadId, setActivityLeadId] = useState<number | null>(null);
   const [meetingLeadId, setMeetingLeadId] = useState<number | null>(null);
 
@@ -219,7 +241,10 @@ export default function PipelinePage() {
   const emptyMeeting = { title: "", startTime: "", endTime: "", location: "", onlineLink: "", notes: "" };
   const [meetingForm, setMeetingForm] = useState(emptyMeeting);
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
+    qc.invalidateQueries({ queryKey: ARCHIVED_LEADS_KEY });
+  };
 
   const logActivity = useLogLeadActivity({
     mutation: {
@@ -257,6 +282,7 @@ export default function PipelinePage() {
   };
 
   async function handleStageChange(leadId: number, newStage: StageKey) {
+    if (isObserver) return;
     setStageChanging(leadId);
     try {
       const res = await authFetch(`/api/leads/${leadId}`, {
@@ -269,6 +295,23 @@ export default function PipelinePage() {
       toast({ title: "Couldn't update stage", variant: "destructive" });
     } finally {
       setStageChanging(null);
+    }
+  }
+
+  async function handleArchive(leadId: number) {
+    setArchiving(leadId);
+    try {
+      const res = await authFetch(`/api/leads/${leadId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isArchived: true }),
+      });
+      if (!res.ok) throw new Error();
+      invalidate();
+      toast({ title: "Sent to archive", description: "Lead moved to Archive" });
+    } catch {
+      toast({ title: "Could not archive lead", variant: "destructive" });
+    } finally {
+      setArchiving(null);
     }
   }
 
@@ -370,7 +413,10 @@ export default function PipelinePage() {
                         onLogActivity={openActivity}
                         onScheduleMeeting={openMeeting}
                         onStageChange={handleStageChange}
+                        onArchive={handleArchive}
                         stageChanging={stageChanging}
+                        archiving={archiving}
+                        readOnly={isObserver}
                       />
                     ))}
                     {stageLeads.length === 0 && (
