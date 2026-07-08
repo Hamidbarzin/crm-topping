@@ -272,7 +272,7 @@ router.patch("/leads/:id", requireAuth, async (req, res) => {
   const {
     name, email, phone, companyId, stage, source, value, notes,
     linkedinUrl, industry, status, gtaNode, activityType, nextActionDate, meetingDate,
-    emailsSent, emailsReceived,
+    emailsSent, emailsReceived, isArchived,
   } = req.body;
   const updates: Partial<typeof leadsTable.$inferInsert> = {};
   if (name !== undefined) updates.name = name;
@@ -292,6 +292,7 @@ router.patch("/leads/:id", requireAuth, async (req, res) => {
   if (meetingDate !== undefined) updates.meetingDate = meetingDate || null;
   if (emailsSent !== undefined) updates.emailsSent = emailsSent;
   if (emailsReceived !== undefined) updates.emailsReceived = emailsReceived;
+  if (isArchived !== undefined) updates.isArchived = Boolean(isArchived);
 
   const [lead] = await db.update(leadsTable).set(updates).where(eq(leadsTable.id, existing.id)).returning();
   if (updates.stage && updates.stage !== existing.stage) {

@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, numeric, timestamp, date, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, numeric, timestamp, date, pgEnum, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { companiesTable } from "./companies";
@@ -43,6 +43,7 @@ export const leadsTable = pgTable("leads", {
   meetingDate: date("meeting_date"),
   emailsSent: integer("emails_sent").notNull().default(0),
   emailsReceived: integer("emails_received").notNull().default(0),
+  isArchived: boolean("is_archived").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
