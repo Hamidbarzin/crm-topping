@@ -412,6 +412,59 @@ router.post("/leads/:id/schedule-meeting", requireAuth, async (req, res) => {
   res.json(lead);
 });
 
+// ─── SEND TO PIPELINE ─────────────────────────────────────────────────────────
+
+router.post("/leads/:id/pipeline-stage", requireAuth, async (req, res) => {
+  const { userId, role } = req.user!;
+  if (isLeadObserver(role)) {
+    res.status(403).json({ error: "Marketing Manager is an observer" }); return;
+  }
+  const [existing] = await db.select().from(leadsTable).where(
+    leadOwnerWhere(req.params.id, userId, role)
+  );
+  if (!existing) { res.status(404).json({ error: "Not found or not your lead" }); return; }
+
+  // Determine new stage based on current status / stage
+  const cur = existing.status;
+  let newStage: "contacted" | "qualified" | "proposal" | "negotiation" = "contacted";
+  if (cur === "meeting_scheduled" || cur === "meeting_done") newStage = "qualified";
+  else if (cur === "proposal_sent") newStage = "proposal";
+  else if (cur === "negotiating") newStage = "negotiation";
+  else if (existing.stage === "new" || existing.stage === "contacted") newStage = "contacted";
+
+  // New status
+  let newStatus: typeof existing.status =
+    existing.meetingDate ? "meeting_scheduled" : "contacted_call";
+  if (cur === "proposal_sent") newStatus = "proposal_sent";
+  if (cur === "negotiating") newStatus = "negotiating";
+
+  // Next action date: 3 days from now
+  const nextAction = new Date();
+  nextAction.setDate(nextAction.getDate() + 3);
+  const nextActionDate = nextAction.toISOString().slice(0, 10);
+
+  const note = req.body?.note
+    ? String(req.body.note)
+    : `Moved to pipeline — stage: ${newStage}, status: ${newStatus}`;
+
+  const [lead] = await db.update(leadsTable).set({
+    stage: newStage,
+    status: newStatus,
+    activityType: "follow_up",
+    nextActionDate,
+    notes: note,
+  }).where(eq(leadsTable.id, existing.id)).returning();
+
+  await logActivity({
+    entityType: "lead", entityId: lead.id, action: "stage_changed",
+    description: `Sent to pipeline — stage: ${newStage}`,
+    userId,
+    metadata: { from: existing.stage, to: newStage, status: newStatus },
+  });
+
+  res.json(lead);
+});
+
 // ─── AI LEAD SCORING ──────────────────────────────────────────────────────────
 
 router.post("/leads/:id/score", requireAuth, async (req, res) => {

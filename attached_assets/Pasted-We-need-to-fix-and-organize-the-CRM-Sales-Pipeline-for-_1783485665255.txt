@@ -1,0 +1,117 @@
+We need to fix and organize the CRM Sales Pipeline for Topping Courier.
+
+Current problem:
+Send to Pipeline button exists in Leads, but it is not working correctly. It previously returned 404, then 401, and now the backend route runs but the database update fails because lead stage/status values are inconsistent.
+
+Goal:
+Turn the pipeline into a proper “Gift Forosh” sales workflow for cold/new customers, so every lead can be followed up professionally.
+
+Requirements:
+
+1. Fix Send to Pipeline
+- Frontend file:
+  artifacts/topping-crm/src/pages/LeadsPage.tsx
+- Button:
+  Send to Pipeline
+- It must send authenticated request using crm_token.
+- It should call:
+  POST /api/leads/:id/pipeline-stage
+
+2. Backend route
+- File:
+  artifacts/api-server/src/routes/leads.ts
+- Route:
+  POST /leads/:id/pipeline-stage
+- Do not use invalid enum values.
+- Confirm valid values from Drizzle schema / database enums.
+- “meeting_scheduled” should be lead status, not lead stage, unless schema says otherwise.
+- Use safe values only.
+
+3. Sales pipeline structure
+Create a clean Gift Forosh workflow:
+
+Lead stages:
+- new
+- contacted
+- qualified
+- proposal
+- negotiation
+- closed_won
+- closed_lost
+
+Lead statuses:
+- new_lead
+- contacted_call
+- contacted_email
+- contacted_linkedin
+- meeting_scheduled
+- meeting_done
+- proposal_sent
+- negotiating
+- not_interested
+- nurturing
+- closed_won
+- closed_lost
+
+4. When Send to Pipeline is clicked
+It should:
+- Update lead stage to qualified or contacted depending on current lead status.
+- Set status to meeting_scheduled if meeting info exists, otherwise contacted_call.
+- Add a pipeline note.
+- Set activityType to follow_up or meeting.
+- Set nextActionDate.
+- Optionally create a Deal in /deals pipeline with stage prospecting.
+- Log activity.
+
+5. Pipeline UI
+Organize pipeline as sales Kanban:
+- New Leads
+- Contacted
+- Interested / Qualified
+- Meeting Scheduled
+- Proposal Sent
+- Negotiation
+- Won
+- Lost / Not Interested
+- Nurturing
+
+Each card should show:
+- lead name
+- company
+- phone/email
+- source
+- next action date
+- latest note
+- status badge
+- priority
+
+6. Follow-up system
+For every new customer / cold customer:
+- create next action task
+- show overdue follow-ups
+- show today follow-ups
+- allow quick actions:
+  Call
+  Email
+  WhatsApp / LinkedIn
+  Schedule Meeting
+  Move to Proposal
+  Mark Won
+  Mark Lost
+
+7. Fix auth
+All custom fetch calls must include:
+Authorization: Bearer crm_token
+or use the existing API client helper.
+
+8. Build and deploy
+After fixes:
+- build api-server
+- restart pm2 kpi-crm-api
+- build topping-crm with:
+  PORT=5173 BASE_PATH=/ NODE_ENV=production pnpm build
+- deploy dist/public to:
+  /www/wwwroot/crm.toppingcourier.ca/
+
+Important:
+Do not hardcode only Mahiar. Mahiar can be a test lead, but the system must work for every lead.

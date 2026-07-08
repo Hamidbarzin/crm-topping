@@ -26,7 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Search, Trash2, Eye, Loader2, MoreHorizontal, ClipboardList, CalendarPlus } from "lucide-react";
+import { Plus, Search, Trash2, Eye, Loader2, MoreHorizontal, ClipboardList, CalendarPlus, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 
@@ -78,6 +78,32 @@ export default function LeadsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const invalidate = () => qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
+  const [pipelineLoading, setPipelineLoading] = useState<number | null>(null);
+
+  const sendToPipeline = async (leadId: number) => {
+    setPipelineLoading(leadId);
+    try {
+      const token = localStorage.getItem("crm_token");
+      const res = await fetch(`/api/leads/${leadId}/pipeline-stage`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        alert(`Error: ${body.error ?? res.statusText}`);
+        return;
+      }
+      invalidate();
+    } catch (err) {
+      alert("Network error — could not send to pipeline.");
+    } finally {
+      setPipelineLoading(null);
+    }
+  };
 
   const deleteLead = useDeleteLead({ mutation: { onSuccess: () => invalidate() } });
 
@@ -279,6 +305,15 @@ export default function LeadsPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" onClick={e => e.stopPropagation()}>
+                          <DropdownMenuItem
+                            onClick={() => sendToPipeline(lead.id)}
+                            disabled={pipelineLoading === lead.id}
+                          >
+                            {pipelineLoading === lead.id
+                              ? <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />
+                              : <ArrowRight className="w-3.5 h-3.5 mr-2 text-primary" />}
+                            Send to Pipeline
+                          </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => openActivity(lead.id)}>
                             <ClipboardList className="w-3.5 h-3.5 mr-2" />Log Activity
                           </DropdownMenuItem>
