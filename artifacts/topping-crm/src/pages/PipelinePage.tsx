@@ -14,9 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Phone, Mail, Calendar, ArrowRight, Trophy, XCircle,
-  Clock, Building2, User, CalendarPlus, ClipboardList, Loader2,
-  ChevronRight, MessageCircle,
+  Phone, Mail, Clock, Building2, CalendarPlus, ClipboardList, Loader2,
+  MessageCircle, Download, Printer,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { format, isPast, isToday } from "date-fns";
@@ -236,6 +235,27 @@ export default function PipelinePage() {
     },
   });
 
+  const downloadCSV = () => {
+    const all = leads ?? [];
+    const headers = ["Name", "Company", "Phone", "Email", "Stage", "Status", "Value", "Source", "Priority", "Next Action Date", "Notes"];
+    const escape = (v: unknown) => {
+      const s = v == null ? "" : String(v);
+      return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csvRows = [
+      headers.join(","),
+      ...all.map(l => [
+        l.name, l.companyName, l.phone, l.email, l.stage, l.status,
+        l.value, l.source, l.priority, l.nextActionDate, l.notes,
+      ].map(escape).join(",")),
+    ];
+    const blob = new Blob([csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `pipeline-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  };
+
   async function handleStageChange(leadId: number, newStage: StageKey) {
     setStageChanging(leadId);
     try {
@@ -283,6 +303,14 @@ export default function PipelinePage() {
                 </Badge>
               )}
             </div>
+          </div>
+          <div className="flex items-center gap-2 print:hidden">
+            <Button size="sm" variant="outline" onClick={() => window.print()} title="Print pipeline">
+              <Printer className="w-4 h-4 mr-1.5" />Print
+            </Button>
+            <Button size="sm" variant="outline" onClick={downloadCSV} title="Download as CSV">
+              <Download className="w-4 h-4 mr-1.5" />Download
+            </Button>
           </div>
         </div>
 

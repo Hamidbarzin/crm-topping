@@ -26,7 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Search, Trash2, Eye, Loader2, MoreHorizontal, ClipboardList, CalendarPlus, ArrowRight } from "lucide-react";
+import { Plus, Search, Trash2, Eye, Loader2, MoreHorizontal, ClipboardList, CalendarPlus, ArrowRight, Download, Printer } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 
@@ -155,6 +155,28 @@ export default function LeadsPage() {
     });
   };
 
+  // ─── CSV Download ───
+  const downloadCSV = () => {
+    const rows = filtered;
+    const headers = ["Name", "Email", "Phone", "Company", "Stage", "Status", "Value", "Source", "AI Score", "Priority", "Next Action", "Owner", "Notes"];
+    const escape = (v: unknown) => {
+      const s = v == null ? "" : String(v);
+      return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csvRows = [
+      headers.join(","),
+      ...rows.map(l => [
+        l.name, l.email, l.phone, l.companyName, l.stage, l.status,
+        l.value, l.source, l.aiScore, l.priority, l.nextActionDate, l.ownerName, l.notes,
+      ].map(escape).join(",")),
+    ];
+    const blob = new Blob([csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  };
+
   // ─── Bulk delete ───
   const handleBulkDelete = async () => {
     setIsDeleting(true);
@@ -181,6 +203,14 @@ export default function LeadsPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {/* Print */}
+            <Button size="sm" variant="outline" onClick={() => window.print()} title="Print this page">
+              <Printer className="w-4 h-4 mr-1.5" />Print
+            </Button>
+            {/* Download CSV */}
+            <Button size="sm" variant="outline" onClick={downloadCSV} title="Download as CSV">
+              <Download className="w-4 h-4 mr-1.5" />Download
+            </Button>
             {/* Admin bulk-delete button */}
             {isAdminUser && selectedIds.size > 0 && (
               <Button
